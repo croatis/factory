@@ -79,7 +79,7 @@ vi.mock('../actions/runtime.ts', () => ({
 			comment: {
 				comment: '- **Reproduced:** Yes\nA verified fix is available.',
 			},
-			labels: { priority: '- P2', packages: [] },
+			labels: { priority: 'P2', packages: [] },
 		};
 		return v.parse(schema, results[channel]);
 	},
@@ -138,7 +138,7 @@ beforeEach(async () => {
 				get: async () => ({ data: issue() }),
 				listComments: async () => ({ data: comments }),
 				listLabelsForRepo: async () => ({
-					data: [{ name: '- P2', description: 'Normal' }],
+					data: [{ name: 'P2', description: 'Normal' }],
 				}),
 				getLabel: async () => ({ data: {} }),
 				createLabel: async () => ({ data: {} }),

@@ -16,6 +16,9 @@ and direct `openai/...` models. The Actions defaults are `openai/gpt-5.5` for bo
 Disable personas, advisories, and PR safety. Omit review, adversary, release-security, and preview configuration.
 Only issue opened/reopened and human issue-comment-created events are admitted.
 
+Priority labels start with `P` followed by a digit, such as `P0: Critical` or `P2: Normal`.
+Package labels start with `pkg:`. The host selects from the repository's existing labels.
+
 Reference this repository's root action with a reviewed, full commit SHA.
 The action installs its dedicated lockfile beside its own bundle, outside the target checkout.
 It uses the existing workspace for edits, build tools, tests, and Git publication. It never clones the application again.

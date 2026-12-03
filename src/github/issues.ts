@@ -92,7 +92,7 @@ export interface RepoLabel {
 
 /**
  * Split repository labels into the priority and package sets used for issue
- * classification. The patterns follow Astro's conventions (`- P1`…, `pkg:`);
+ * classification. Priorities start with a level (`P1`…), packages with `pkg:`;
  * they'll move into repository configuration when another convention needs
  * them.
  */
@@ -101,7 +101,7 @@ export function partitionClassificationLabels(labels: RepoLabel[]): {
 	packageLabels: RepoLabel[];
 } {
 	return {
-		priorityLabels: labels.filter((label) => /^- P\d/.test(label.name)),
+		priorityLabels: labels.filter((label) => /^P\d/.test(label.name)),
 		packageLabels: labels.filter((label) => label.name.startsWith('pkg:')),
 	};
 }

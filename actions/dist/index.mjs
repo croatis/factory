@@ -957,7 +957,7 @@ The **Fix** line in the template has four possible forms. Choose the one that ma
 
 The **Priority** line communicates the severity of this issue to maintainers. Its goal is to answer: **"How bad is it?"**
 
-Select exactly ONE priority label from the list below (or omit the line entirely if the list is empty). Use the label descriptions to guide your decision. Render it in bold, with the "- " prefix removed, like this: **Priority P2: Has Workaround.** Then follow it with 1-2 sentences explaining why you chose that priority.
+Select exactly ONE priority label from the list below (or omit the line entirely if the list is empty). Use the label descriptions to guide your decision. Render its name in bold, like this: **Priority P2: Has Workaround.** Then follow it with 1-2 sentences explaining why you chose that priority.
 
 **Priority calibration - err on the side of lower priority:**
 - Experimental/unstable features should almost never be higher than P3.
@@ -1729,13 +1729,13 @@ v.object({
 });
 /**
 * Split repository labels into the priority and package sets used for issue
-* classification. The patterns follow Astro's conventions (`- P1`…, `pkg:`);
+* classification. Priorities start with a level (`P1`…), packages with `pkg:`;
 * they'll move into repository configuration when another convention needs
 * them.
 */
 function partitionClassificationLabels(labels) {
 	return {
-		priorityLabels: labels.filter((label) => /^- P\d/.test(label.name)),
+		priorityLabels: labels.filter((label) => /^P\d/.test(label.name)),
 		packageLabels: labels.filter((label) => label.name.startsWith("pkg:"))
 	};
 }
