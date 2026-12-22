@@ -6,19 +6,21 @@ import {
 
 describe('classification labels', () => {
 	describe('partitionClassificationLabels', () => {
-		it('separates Astro-style priority labels from package labels', () => {
+		it('separates priority labels starting with a level from package labels', () => {
 			const labels = [
-				{ name: '- P2-to-be-discussed', description: 'Priority 2' },
-				{ name: '- P4: important', description: 'Priority 4' },
+				{ name: 'P2-to-be-discussed', description: 'Priority 2' },
+				{ name: 'P4: important', description: 'Priority 4' },
 				{ name: 'pkg: core', description: 'Core package' },
 				{ name: 'pkg: compiler', description: 'Compiler package' },
 				{ name: 'bug', description: 'Bug report' },
+				{ name: 'Priority 1', description: 'Not a priority level label' },
+				{ name: 'feature P1', description: 'Not a priority prefix' },
 			];
 			const { priorityLabels, packageLabels } =
 				partitionClassificationLabels(labels);
 			expect(priorityLabels.map((l) => l.name)).toEqual([
-				'- P2-to-be-discussed',
-				'- P4: important',
+				'P2-to-be-discussed',
+				'P4: important',
 			]);
 			expect(packageLabels.map((l) => l.name)).toEqual([
 				'pkg: core',
@@ -29,36 +31,36 @@ describe('classification labels', () => {
 
 	describe('computePriorityLabelsToRemove', () => {
 		const priorityLabels = [
-			{ name: '- P4: important', description: 'Priority 4' },
-			{ name: '- P2-to-be-discussed', description: 'Priority 2' },
-			{ name: '- P3: unimportant', description: 'Priority 3' },
+			{ name: 'P4: important', description: 'Priority 4' },
+			{ name: 'P2-to-be-discussed', description: 'Priority 2' },
+			{ name: 'P3: unimportant', description: 'Priority 3' },
 		];
 
 		it('removes the old priority label when a different one is selected', () => {
 			const issueLabels = [
 				'triage: fix verified',
-				'- P4: important',
+				'P4: important',
 				'pkg: core',
 			];
 			expect(
 				computePriorityLabelsToRemove(
 					issueLabels,
-					'- P2-to-be-discussed',
+					'P2-to-be-discussed',
 					priorityLabels,
 				),
-			).toEqual(['- P4: important']);
+			).toEqual(['P4: important']);
 		});
 
 		it('returns an empty list when the same priority label is re-selected', () => {
 			const issueLabels = [
 				'triage: fix verified',
-				'- P4: important',
+				'P4: important',
 				'pkg: core',
 			];
 			expect(
 				computePriorityLabelsToRemove(
 					issueLabels,
-					'- P4: important',
+					'P4: important',
 					priorityLabels,
 				),
 			).toEqual([]);
@@ -67,12 +69,12 @@ describe('classification labels', () => {
 		it('removes all priority labels when none is selected', () => {
 			const issueLabels = [
 				'triage: fix verified',
-				'- P4: important',
-				'- P2-to-be-discussed',
+				'P4: important',
+				'P2-to-be-discussed',
 			];
 			expect(
 				computePriorityLabelsToRemove(issueLabels, null, priorityLabels),
-			).toEqual(['- P4: important', '- P2-to-be-discussed']);
+			).toEqual(['P4: important', 'P2-to-be-discussed']);
 		});
 
 		it('leaves package and triage state labels alone', () => {
@@ -80,7 +82,7 @@ describe('classification labels', () => {
 			expect(
 				computePriorityLabelsToRemove(
 					issueLabels,
-					'- P4: important',
+					'P4: important',
 					priorityLabels,
 				),
 			).toEqual([]);
@@ -88,17 +90,17 @@ describe('classification labels', () => {
 
 		it('returns each stale priority label only once even if duplicated on the issue', () => {
 			const issueLabels = [
-				'- P4: important',
-				'- P4: important',
-				'- P2-to-be-discussed',
+				'P4: important',
+				'P4: important',
+				'P2-to-be-discussed',
 			];
 			expect(
 				computePriorityLabelsToRemove(
 					issueLabels,
-					'- P3: unimportant',
+					'P3: unimportant',
 					priorityLabels,
 				),
-			).toEqual(['- P4: important', '- P4: important', '- P2-to-be-discussed']);
+			).toEqual(['P4: important', 'P4: important', 'P2-to-be-discussed']);
 		});
 	});
 });
