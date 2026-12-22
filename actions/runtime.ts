@@ -1,12 +1,12 @@
-import { init, type Agent } from '@flue/runtime';
-import { start } from '@flue/runtime/node';
-import { openaiProvider } from '@earendil-works/pi-ai/providers/openai';
-import * as v from 'valibot';
 import { appendFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { ActionsTriagePipeline } from './agent.ts';
-import { RetriageJudge } from '../src/triage/agents/retriage-judge.ts';
+import { openaiProvider } from '@earendil-works/pi-ai/providers/openai';
+import { type Agent, init } from '@flue/runtime';
+import { start } from '@flue/runtime/node';
+import * as v from 'valibot';
 import { FixVerifier } from '../src/triage/agents/fix-verifier.ts';
+import { RetriageJudge } from '../src/triage/agents/retriage-judge.ts';
+import { ActionsTriagePipeline } from './agent.ts';
 
 /** Boot only Triage agents and the direct OpenAI provider, without an HTTP server. */
 export async function startRuntime(evidenceDirectory?: string) {

@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { ActionsTriagePipeline } from './agent.ts';
-import { startRuntime, submit } from './runtime.ts';
 import { reproduceResultSchema } from '../src/triage/pipeline-contracts.ts';
+import { ActionsTriagePipeline } from './agent.ts';
 import { ACTIONS_MODEL } from './config.ts';
+import { startRuntime, submit } from './runtime.ts';
 
 /** Live release gate: direct OpenAI, local tools, workspace access, and a Factory submission. */
 export async function proveRuntime(workspace: string, signal: AbortSignal) {

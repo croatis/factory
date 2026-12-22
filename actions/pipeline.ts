@@ -1,16 +1,16 @@
-import * as v from 'valibot';
+import type * as v from 'valibot';
 import {
-	reproduceResultSchema,
 	diagnoseResultSchema,
-	verifyResultSchema,
 	fixResultSchema,
+	reproduceResultSchema,
 	type TriagePipelineResult,
+	verifyResultSchema,
 } from '../src/triage/pipeline-contracts.ts';
 import {
-	reproduceStepPrompt,
 	diagnoseStepPrompt,
-	verifyStepPrompt,
 	fixStepPrompt,
+	reproduceStepPrompt,
+	verifyStepPrompt,
 } from '../src/triage/prompts.ts';
 
 export type StageRunner = <S extends v.GenericSchema>(

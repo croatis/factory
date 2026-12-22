@@ -39,6 +39,7 @@ vi.mock('octokit', () => ({
 		}
 	},
 }));
+
 import { githubClients } from '../actions/auth.ts';
 
 beforeEach(() => {
@@ -91,4 +92,23 @@ it('allows a static token fallback without pretending it can refresh it', async 
 	mock.now += 120 * 60000;
 	expect(await clients.writeToken()).toBe('static');
 	expect(mock.scopes).toEqual([]);
+});
+
+it('limits each child installation to read contents and manage PRs', async () => {
+	await githubClients(
+		'owner',
+		'child',
+		{ appId: 'app', privateKey: 'key' },
+		'submodule',
+	);
+	expect(mock.scopes).toEqual([
+		{
+			installation_id: 7,
+			repositories: ['child'],
+			permissions: { contents: 'read', pull_requests: 'write' },
+		},
+	]);
+	await expect(
+		githubClients('owner', 'child', { writeToken: 'parent' }, 'submodule'),
+	).rejects.toThrow(/App installation/);
 });

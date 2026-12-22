@@ -12,6 +12,7 @@ export async function githubClients(
 	owner: string,
 	repo: string,
 	credentials: Credentials,
+	scope: 'parent' | 'submodule' = 'parent',
 ) {
 	const app =
 		credentials.appId && credentials.privateKey
@@ -20,6 +21,10 @@ export async function githubClients(
 					privateKey: credentials.privateKey.replaceAll('\\n', '\n'),
 				})
 			: undefined;
+	if (scope === 'submodule' && !app)
+		throw new Error(
+			'Submodule PRs require a repository-scoped GitHub App installation.',
+		);
 	let token = credentials.writeToken;
 	let expires = 0;
 	let installationId: number | undefined;
@@ -35,11 +40,14 @@ export async function githubClients(
 				await app.octokit.rest.apps.createInstallationAccessToken({
 					installation_id: installationId!,
 					repositories: [repo],
-					permissions: {
-						contents: 'write',
-						issues: 'write',
-						pull_requests: 'write',
-					},
+					permissions:
+						scope === 'submodule'
+							? { contents: 'read', pull_requests: 'write' }
+							: {
+									contents: 'write',
+									issues: 'write',
+									pull_requests: 'write',
+								},
 				});
 			token = response.data.token;
 			expires = Date.parse(response.data.expires_at);

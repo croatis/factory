@@ -18,28 +18,28 @@ inputs:
     required: true
   bot-logins:
     description: Comma-separated bot identities to ignore in addition to GitHub Bot accounts.
-    default: ''
+    default: ""
   allow-submodule-publication:
-    description: Allow the fix stage to perform repository-required submodule commits and pushes.
-    default: 'false'
+    description: Allow issue-branch submodule pushes and create linked PRs for verified changes before the parent PR.
+    default: "false"
   evidence-directory:
     description: Evidence directory inside the workspace. Defaults to .triagebot/gh-<issue>.
-    default: ''
+    default: ""
   deadline-ms:
     description: Absolute Unix deadline in milliseconds, leaving time for workflow cleanup.
-    default: ''
+    default: ""
   required-runtime-state:
     description: Optional workspace JSON file that must contain status ready and provisioned true before successful reproduction and new fix publication.
-    default: ''
+    default: ""
   mode:
     description: triage or proof. Proof verifies OpenAI and workspace tools without GitHub publication.
     default: triage
   event-name:
     description: Optional event name for a trusted reusable workflow replay.
-    default: ''
+    default: ""
   event-path:
     description: Optional JSON event file inside the workspace for a trusted replay.
-    default: ''
+    default: ""
 outputs:
   result:
     description: Structured run outcome.
@@ -49,7 +49,7 @@ runs:
   steps:
     - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903
       with:
-        node-version: '24.22.3'
+        node-version: "24.22.3"
     - name: Install pinned Factory runtime dependencies
       shell: bash
       env:

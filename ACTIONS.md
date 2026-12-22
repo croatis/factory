@@ -111,3 +111,9 @@ Cost fields are estimates from the pinned provider SDK's model table, not author
 Run controlled root and nested-submodule pilots after the proof. Test rollback before enabling all issue events.
 Keep the old action available until pilot evidence is reviewed. For upstream updates, merge on a feature branch,
 review shared contracts and host boundaries, rebuild the distribution, and rerun compatibility and live proof checks.
+
+## Linked submodule pull requests
+
+Enable `allow-submodule-publication` with a GitHub App installed on the parent and its same-owner submodules. The workflow's Git credentials must allow the agent to push the issue branch. Use exactly the parent's issue branch name in each changed submodule. A separate App token for each child needs Contents read and Pull requests write. Parent-only static tokens cannot open child PRs.
+
+The host ignores checkout-only pointer drift, verifies remote reachability and resolves changed paths from the default branch's committed `.gitmodules`. Use HTTPS GitHub URLs. Adding or removing modules and cross-owner changes require separate review. For verified fixes, new, recovered and confirmed publications reuse matching PRs and check the child commit before linking merge order in the parent PR. Retry the same interrupted delivery to resume from the published parent branch.

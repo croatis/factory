@@ -1,10 +1,61 @@
-import { readFile, mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import * as v from 'valibot';
 import type { Octokit } from 'octokit';
-import { githubClients, type Credentials } from './auth.ts';
+import * as v from 'valibot';
+import {
+	addIssueLabels,
+	computePriorityLabelsToRemove,
+	ensureLabelExists,
+	fetchRepoLabels,
+	partitionClassificationLabels,
+	removeLabelIfPresent,
+	replaceIssueLabels,
+} from '../src/github/issues.ts';
+import { FixVerifier } from '../src/triage/agents/fix-verifier.ts';
+import { RetriageJudge } from '../src/triage/agents/retriage-judge.ts';
+import {
+	fixVerdictSchema,
+	retriageDecisionSchema,
+} from '../src/triage/contracts.ts';
+import {
+	formatFailureComment,
+	MAX_TRIAGE_FAILURES,
+} from '../src/triage/failure.ts';
+import { route } from '../src/triage/fsm.ts';
+import {
+	allTriageLabels,
+	currentTriageLabel,
+	labelAppearance,
+} from '../src/triage/labels.ts';
+import {
+	commentResultSchema,
+	labelSelectionSchema,
+	type PrContent,
+	prContentSchema,
+} from '../src/triage/pipeline-contracts.ts';
+import {
+	formatTriageProgress,
+	type TriageProgressState,
+	triageProgressMarker,
+} from '../src/triage/progress.ts';
+import {
+	commentStepPrompt,
+	labelSelectionPrompt,
+	prContentPrompt,
+} from '../src/triage/prompts.ts';
+import { resolveTriageLabel } from '../src/triage/resolve-label.ts';
+import { ActionsTriagePipeline } from './agent.ts';
+import { type Credentials, githubClients } from './auth.ts';
 import { parseActionsConfig } from './config.ts';
 import { botLogins, isBot, parseEvent } from './event.ts';
+import { runPipeline, type StageRunner } from './pipeline.ts';
+import { RuntimeNotReady, requireRuntimeReady } from './readiness.ts';
+import { startRuntime, submit } from './runtime.ts';
+import {
+	changedSubmodules,
+	ensureDependencyPull,
+	linkDependencies,
+} from './submodules.ts';
 import {
 	containedPath,
 	git,
@@ -12,52 +63,6 @@ import {
 	publishWorkspace,
 	verifySubmodulePublication,
 } from './workspace.ts';
-import { runPipeline, type StageRunner } from './pipeline.ts';
-import { requireRuntimeReady, RuntimeNotReady } from './readiness.ts';
-import { ActionsTriagePipeline } from './agent.ts';
-import { startRuntime, submit } from './runtime.ts';
-import { RetriageJudge } from '../src/triage/agents/retriage-judge.ts';
-import { FixVerifier } from '../src/triage/agents/fix-verifier.ts';
-import {
-	retriageDecisionSchema,
-	fixVerdictSchema,
-} from '../src/triage/contracts.ts';
-import { route } from '../src/triage/fsm.ts';
-import {
-	allTriageLabels,
-	currentTriageLabel,
-	labelAppearance,
-} from '../src/triage/labels.ts';
-import { resolveTriageLabel } from '../src/triage/resolve-label.ts';
-import {
-	MAX_TRIAGE_FAILURES,
-	formatFailureComment,
-} from '../src/triage/failure.ts';
-import {
-	formatTriageProgress,
-	triageProgressMarker,
-	type TriageProgressState,
-} from '../src/triage/progress.ts';
-import {
-	commentResultSchema,
-	labelSelectionSchema,
-	prContentSchema,
-	type PrContent,
-} from '../src/triage/pipeline-contracts.ts';
-import {
-	commentStepPrompt,
-	labelSelectionPrompt,
-	prContentPrompt,
-} from '../src/triage/prompts.ts';
-import {
-	ensureLabelExists,
-	replaceIssueLabels,
-	fetchRepoLabels,
-	partitionClassificationLabels,
-	computePriorityLabelsToRemove,
-	removeLabelIfPresent,
-	addIssueLabels,
-} from '../src/github/issues.ts';
 
 export interface RunOptions {
 	eventName: string;
@@ -119,7 +124,7 @@ export async function runActions(options: RunOptions) {
 		...key,
 		per_page: 100,
 	});
-	let existing = comments.find(
+	const existing = comments.find(
 		(c) => isBot(c.user, bots) && c.body?.includes(marker),
 	);
 	let commentId = existing?.id;
@@ -222,7 +227,7 @@ export async function runActions(options: RunOptions) {
 	const labels = issue.labels.map((label) =>
 		typeof label === 'string' ? label : (label.name ?? ''),
 	);
-	let action = route(
+	const action = route(
 		{
 			action: event.action,
 			issueState: issue.state === 'closed' ? 'closed' : 'open',
@@ -321,7 +326,13 @@ export async function runActions(options: RunOptions) {
 		}
 		return { branch: candidates[0], existing: false, pull: undefined };
 	}
-	async function openPull(branch: string, content: PrContent, newFix = false) {
+	async function openPull(
+		branch: string,
+		content: PrContent,
+		base: string,
+		head: string,
+		newFix = false,
+	) {
 		const api = await clients.write();
 		const matching = await api.rest.pulls.list({
 			owner,
@@ -337,6 +348,41 @@ export async function runActions(options: RunOptions) {
 			throw new Error(
 				'The existing fix was merged. Retriage requires a new branch policy decision.',
 			);
+		const dependencies: string[] = [];
+		if (options.allowSubmodulePublication) {
+			const modules = await changedSubmodules(
+				options.workspace,
+				base,
+				head,
+				options.repository,
+			);
+			for (const module of modules) {
+				const child = await githubClients(
+					owner,
+					module.repo,
+					options.credentials,
+					'submodule',
+				);
+				dependencies.push(
+					await ensureDependencyPull(
+						await child.write(),
+						module,
+						options.repository,
+						event!.number,
+						branch,
+						content.title,
+					),
+				);
+			}
+		}
+		const body = linkDependencies(open?.body ?? content.body, dependencies);
+		if (open && body !== (open.body ?? content.body))
+			await api.rest.pulls.update({
+				owner,
+				repo,
+				pull_number: open.number,
+				body,
+			});
 		const pull =
 			open ??
 			(
@@ -346,6 +392,7 @@ export async function runActions(options: RunOptions) {
 					head: branch,
 					base: defaultBranch,
 					...content,
+					body,
 				})
 			).data;
 		await ensureLabelExists(
@@ -400,7 +447,13 @@ export async function runActions(options: RunOptions) {
 			if ((await read.rest.issues.get(key)).data.state !== 'open')
 				throw new Error('The issue closed before publication.');
 			const url = published.pr
-				? await openPull(published.branch, published.pr, true)
+				? await openPull(
+						published.branch,
+						published.pr,
+						recovered.base,
+						recovered.head,
+						true,
+					)
 				: undefined;
 			await finish(
 				`Recovered the verified fix published by the interrupted run at commit ${published.sha}.\n\n${url ? `[Review the pull request](${url}).` : `The fix is on branch ${published.branch}.`}\n\nReview the original run's diagnostic artifacts for its test evidence.`,
@@ -457,7 +510,7 @@ export async function runActions(options: RunOptions) {
 				return { outcome: `fix-${verdict.status}` };
 			}
 			if (!verdict.pr) throw new Error('Confirmed fix is missing PR content.');
-			await prepareWorkspace(
+			const verified = await prepareWorkspace(
 				options.workspace,
 				fix.branch,
 				defaultBranch,
@@ -467,7 +520,12 @@ export async function runActions(options: RunOptions) {
 			await verifySubmodulePublication(options.workspace);
 			if ((await read.rest.issues.get(key)).data.state !== 'open')
 				throw new Error('The issue closed before publication.');
-			const url = await openPull(fix.branch, verdict.pr);
+			const url = await openPull(
+				fix.branch,
+				verdict.pr,
+				verified.base,
+				verified.head,
+			);
 			await finish(
 				`The fix was confirmed.\n\n${verdict.reasoning}\n\n[Review the pull request](${url}).`,
 				config.labels.fixVerified,
@@ -568,6 +626,7 @@ export async function runActions(options: RunOptions) {
 				branch: fix.branch,
 				defaultBranch,
 				expectedHead: workspace.head,
+				prepared: workspace.prepared,
 				expectedOrigin: workspace.origin,
 				repository: options.repository,
 				message: result.commitMessage!,
@@ -589,7 +648,14 @@ export async function runActions(options: RunOptions) {
 				resolve(evidence, 'publication.json'),
 				JSON.stringify(publication, null, 2),
 			);
-			if (content) url = await openPull(fix.branch, content, true);
+			if (content)
+				url = await openPull(
+					fix.branch,
+					content,
+					workspace.base,
+					publication.sha,
+					true,
+				);
 		}
 		const { priorityLabels, packageLabels } = partitionClassificationLabels(
 			await fetchRepoLabels(read, owner, repo),

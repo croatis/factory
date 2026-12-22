@@ -1,8 +1,8 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as v from 'valibot';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const mock = vi.hoisted(() => ({
 	api: null as any,
@@ -11,6 +11,7 @@ const mock = vi.hoisted(() => ({
 	publish: vi.fn(),
 	prepare: vi.fn(),
 	verifySubmodules: vi.fn(),
+	changed: vi.fn(),
 	result: 'fixed',
 	retriage: true,
 	afterStage: async (_stage: string) => {},
@@ -38,6 +39,10 @@ vi.mock('../actions/workspace.ts', async (original) => ({
 		if (mock.failPublication) throw new Error('Submodule not reachable');
 		return { sha: 'published-sha', submodules: [] };
 	},
+}));
+vi.mock('../actions/submodules.ts', async (original) => ({
+	...(await original<any>()),
+	changedSubmodules: mock.changed,
 }));
 vi.mock('../actions/runtime.ts', () => ({
 	startRuntime: async () => ({ stop: async () => {} }),
@@ -84,7 +89,8 @@ vi.mock('../actions/runtime.ts', () => ({
 		return v.parse(schema, results[channel]);
 	},
 }));
-import { runActions, type RunOptions } from '../actions/runner.ts';
+
+import { type RunOptions, runActions } from '../actions/runner.ts';
 
 let workspace: string;
 let labels: string[];
@@ -102,6 +108,7 @@ beforeEach(async () => {
 	mock.publish.mockClear();
 	mock.prepare.mockReset();
 	mock.verifySubmodules.mockClear();
+	mock.changed.mockReset().mockResolvedValue([]);
 	workspace = await mkdtemp(join(tmpdir(), 'factory-runner-'));
 	await mkdir(join(workspace, '.github'));
 	await mkdir(join(workspace, '.agents/skills/triage'), { recursive: true });
@@ -402,5 +409,66 @@ it('retains a legacy pending fix and verifies its submodule reachability before 
 	};
 	expect(await runActions(options)).toMatchObject({ outcome: 'fix-verified' });
 	expect(mock.verifySubmodules).toHaveBeenCalled();
+	expect(mock.api.rest.pulls.create).not.toHaveBeenCalled();
+});
+
+it('recovers a failed parent PR without duplicating the child PR', async () => {
+	mock.changed.mockResolvedValue([{ repo: 'client', sha: 'verified' }]);
+	const api = mock.api.rest;
+	const child = {
+		head: {
+			ref: 'triagebot/fix-10',
+			sha: 'verified',
+			repo: { full_name: 'owner/client' },
+		},
+		base: { ref: 'stable' },
+		state: 'open',
+		html_url: 'https://github.com/owner/client/pull/12',
+	};
+	api.repos.get = async ({ repo }: any) => ({
+		data: { default_branch: repo === 'client' ? 'stable' : 'release' },
+	});
+	api.repos.getBranch.mockImplementation(async ({ repo }: any) => {
+		if (repo === 'client') return { data: { commit: { sha: 'verified' } } };
+		if (pulls.length) return { data: { commit: { sha: 'published-sha' } } };
+		throw { status: 404 };
+	});
+	api.pulls.list = async ({ repo }: any) => ({
+		data: repo === 'client' ? pulls : [],
+	});
+	const create = api.pulls.create;
+	create
+		.mockImplementationOnce(async (input: any) => {
+			expect(input).toMatchObject({
+				owner: 'owner',
+				repo: 'client',
+				base: 'stable',
+				head: 'triagebot/fix-10',
+			});
+			expect(input.body).toContain('owner/repo#10');
+			expect(input.body).not.toContain('Closes #10');
+			pulls.push(child);
+			return { data: child };
+		})
+		.mockRejectedValueOnce(new Error('interrupted'));
+	await expect(runActions(options)).rejects.toThrow('interrupted');
+	mock.prepare.mockReturnValue('published-sha');
+	await runActions(options);
+	expect(create.mock.calls.map(([input]: any) => input.repo)).toEqual([
+		'client',
+		'repo',
+		'repo',
+	]);
+	expect(create.mock.calls[2][0].body).toContain(child.html_url);
+	expect(mock.publish).toHaveBeenCalledTimes(1);
+});
+
+it('blocks the parent PR if a submodule branch moved', async () => {
+	mock.changed.mockResolvedValue([{ repo: 'client', sha: 'verified' }]);
+	mock.api.rest.repos.getBranch.mockImplementation(async ({ repo }: any) => {
+		if (repo === 'client') return { data: { commit: { sha: 'different' } } };
+		throw { status: 404 };
+	});
+	await expect(runActions(options)).rejects.toThrow(/does not match/);
 	expect(mock.api.rest.pulls.create).not.toHaveBeenCalled();
 });

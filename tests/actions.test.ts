@@ -1,13 +1,13 @@
-import { describe, expect, it } from 'vitest';
 import * as v from 'valibot';
+import { describe, expect, it } from 'vitest';
 import { parseActionsConfig } from '../actions/config.ts';
+import { runtimeEnvironment } from '../actions/environment.ts';
 import { botLogins, parseEvent } from '../actions/event.ts';
 import { runPipeline, type StageRunner } from '../actions/pipeline.ts';
+import retry from '../actions/retry.cjs';
+import { branchCandidates, failureCount } from '../actions/runner.ts';
 import { extractSubmission } from '../actions/runtime.ts';
 import { assertPublicationBranch } from '../actions/workspace.ts';
-import { runtimeEnvironment } from '../actions/environment.ts';
-import { failureCount, branchCandidates } from '../actions/runner.ts';
-import retry from '../actions/retry.cjs';
 
 const config = `version: 1
 personas: { triage: false, author: false, reviewer: false }

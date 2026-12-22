@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { realpath } from 'node:fs/promises';
-import { resolve, relative, isAbsolute } from 'node:path';
+import { isAbsolute, relative, resolve } from 'node:path';
+import { promisify } from 'node:util';
 
 const execute = promisify(execFile);
 
@@ -136,13 +136,55 @@ export async function prepareWorkspace(
 	}
 	return {
 		head: await git(root, ['rev-parse', 'HEAD']),
+		base: await git(root, [
+			'rev-parse',
+			`refs/remotes/origin/${defaultBranch}`,
+		]),
+		prepared: await preparedPointers(root),
 		origin: await git(root, ['remote', 'get-url', 'origin']),
 	};
+}
+
+// The caller may have refreshed submodules before handing the checkout to Factory.
+// Capture only the pointers that already differ from the parent before any agent runs.
+export async function preparedPointers(root: string) {
+	const prepared = new Map<string, string>();
+	const entries = await git(root, ['ls-files', '--stage', '-z']);
+	for (const entry of entries.split('\0')) {
+		const match = /^160000 ([a-f0-9]{40,64}) 0\t([\s\S]+)$/.exec(entry);
+		if (!match) continue;
+		const [, pin, path] = match;
+		const module = await containedPath(root, path);
+		const sha = await git(module, ['rev-parse', 'HEAD']);
+		if (sha !== pin) prepared.set(path, sha);
+	}
+	return prepared;
+}
+
+export async function stageWorkspace(
+	workspace: string,
+	prepared: Map<string, string>,
+) {
+	await git(workspace, ['add', '--all']);
+	for (const [path, sha] of prepared) {
+		const module = await containedPath(workspace, path);
+		if ((await git(module, ['rev-parse', 'HEAD'])) === sha) {
+			// Restore just the index. Keep the tested checkout intact.
+			await git(workspace, [
+				'restore',
+				'--staged',
+				'--source=HEAD',
+				'--',
+				`:(literal)${path}`,
+			]);
+		}
+	}
 }
 
 /** Verify every retained gitlink against freshly fetched remote branches, recursively. */
 export async function verifySubmodulePublication(
 	workspace: string,
+	prepared = new Map<string, string>(),
 ): Promise<Array<{ path: string; sha: string }>> {
 	const published: Array<{ path: string; sha: string }> = [];
 	async function verify(directory: string) {
@@ -154,7 +196,11 @@ export async function verifySubmodulePublication(
 			if (!match) continue;
 			const [, sha, path] = match;
 			const module = await containedPath(directory, path);
-			if ((await git(module, ['rev-parse', 'HEAD'])) !== sha)
+			const checkedOut = await git(module, ['rev-parse', 'HEAD']);
+			if (
+				checkedOut !== sha &&
+				!(directory === workspace && prepared.get(path) === checkedOut)
+			)
 				throw new Error(
 					`Submodule pointer does not match its checkout: ${path}.`,
 				);
@@ -192,6 +238,7 @@ export async function publishWorkspace(options: {
 	defaultBranch: string;
 	expectedHead: string;
 	expectedOrigin: string;
+	prepared: Map<string, string>;
 	message: string;
 	token: string;
 	repository: string;
@@ -222,8 +269,11 @@ export async function publishWorkspace(options: {
 	const canonical = `https://github.com/${repository}.git`;
 	if (![canonical, canonical.slice(0, -4)].includes(expectedOrigin))
 		throw new Error('The origin does not match the target GitHub repository.');
-	await git(workspace, ['add', '--all']);
-	const submodules = await verifySubmodulePublication(workspace);
+	await stageWorkspace(workspace, options.prepared);
+	const submodules = await verifySubmodulePublication(
+		workspace,
+		options.prepared,
+	);
 	if (await git(workspace, ['diff', '--cached', '--name-only'])) {
 		await git(workspace, [
 			'-c',
